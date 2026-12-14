@@ -1,33 +1,30 @@
 import { toast } from 'sonner'
+import type { ReactNode } from 'react'
 
 interface LoadingOptions {
   id?: string | number
-  description?: string
+  description?: ReactNode
 }
 
 export const notify = {
-  success: (message: string, description?: string) => {
+  success: (message: ReactNode, description?: ReactNode) => {
     toast.success(message, { description })
   },
 
-  error: (message: string, description?: string) => {
+  error: (message: ReactNode, description?: ReactNode) => {
     toast.error(message, { description })
   },
 
-  info: (message: string, description?: string) => {
+  info: (message: ReactNode, description?: ReactNode) => {
     toast.info(message, { description })
   },
 
-  warning: (message: string, description?: string) => {
+  warning: (message: ReactNode, description?: ReactNode) => {
     toast.warning(message, { description })
   },
 
-  /**
-   * Loading toast — returns ID for later update/dismiss.
-   * Pass `options.id` to update an existing toast.
-   */
   loading: (
-    message: string,
+    message: ReactNode,
     options?: LoadingOptions
   ): string | number => {
     return toast.loading(message, {
@@ -36,27 +33,19 @@ export const notify = {
     })
   },
 
-  /**
-   * Dismiss a toast by ID (or all if no ID provided).
-   */
   dismiss: (id?: string | number) => {
     toast.dismiss(id)
   },
 
-  /**
-   * Promise-based toast — auto-updates on success/error.
-   */
   promise: <T,>(
     promise: Promise<T>,
-    messages: { loading: string; success: string; error: string }
+    messages: { loading: ReactNode; success: ReactNode; error: ReactNode }
   ) => {
     return toast.promise(promise, messages)
   },
 
-  /**
-   * Custom toast message.
-   */
-  custom: (message: string, description?: string) => {
+  // ✅ Fixed: Custom ab JSX / ReactNode accept karega
+  custom: (message: ReactNode, description?: ReactNode) => {
     toast(message, { description })
   },
 }

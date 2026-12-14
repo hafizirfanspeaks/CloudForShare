@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   Loader2,
   Copy,
@@ -16,6 +16,11 @@ import {
   ImageDown,
   Trash2,
   Clipboard,
+  GraduationCap,
+  X,
+  ArrowLeft,
+  Plus,
+  LogOut,
 } from 'lucide-react'
 import SEO from '@/components/seo/SEO'
 import Button from '@/components/common/Button'
@@ -25,7 +30,6 @@ import BoardPasswordPrompt from '@/components/board/BoardPasswordPrompt'
 import BoardSettings from '@/components/board/BoardSettings'
 import FileSearchBar, { type FileFilter } from '@/components/board/FileSearchBar'
 import OnboardingTour from '@/components/board/OnboardingTour'
-import ShareButtons from '@/components/share/ShareButtons'
 import QRCodeDisplay from '@/components/share/QRCodeDisplay'
 import { SkeletonBoardPage } from '@/components/common/Skeleton'
 import { supabase } from '@/lib/supabase/client'
@@ -35,6 +39,7 @@ import {
   getOrCreateBoard,
   updateBoardText,
   uploadBoardFile,
+  isSlugAvailable,
 } from '@/lib/supabase/board'
 import type { BoardWithFiles, BoardFile } from '@/types/board'
 import { formatDateTime } from '@/lib/utils/date'
@@ -78,6 +83,10 @@ export default function Board({ forceNew }: BoardProps = {}) {
   // Text area copy state
   const [textCopied, setTextCopied] = useState(false)
 
+  // Join Class State
+  const [joinId, setJoinId] = useState('')
+  const [joining, setJoining] = useState(false)
+
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const textRef = useRef(text)
   const dragCounter = useRef(0)
@@ -86,6 +95,14 @@ export default function Board({ forceNew }: BoardProps = {}) {
   textRef.current = text
 
   useBoardView(board?.id || null)
+
+  const isClassBoard = slug && !slug.startsWith('network-') && slug !== 'public'
+
+  // ✅ Reset joining state when changing routes to prevent stuck loading
+  useEffect(() => {
+    setJoining(false)
+    setJoinId('')
+  }, [slug])
 
   const filteredFiles = useMemo(() => {
     let result = files
@@ -104,6 +121,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
 
     async function load() {
       setLoading(true)
+      setError('')
 
       if (forceNew) {
         const { board: newBoard, error: createError } = await createBoard()
@@ -142,8 +160,8 @@ export default function Board({ forceNew }: BoardProps = {}) {
       if (cancelled) return
 
       if (fetchError || !data) {
-        setError(fetchError || 'Board not found')
-        notify.error('Board not found', 'The link may be invalid or deleted')
+        setError('Class not found. Please check the ID.')
+        notify.error('Class not found', 'Make sure you have the correct Class ID.')
         setLoading(false)
         return
       }
@@ -194,10 +212,14 @@ export default function Board({ forceNew }: BoardProps = {}) {
       )
       .on(
         'postgres_changes',
-        { event: 'DELETE', schema: 'public', table: 'board_files', filter: `board_id=eq.${board.id}` },
+        { event: 'DELETE', schema: 'public', table: 'board_files' },
         (payload) => {
           const oldFile = payload.old as BoardFile
-          setFiles((prev) => prev.filter((f) => f.id !== oldFile.id))
+          setFiles((prev) => {
+            const exists = prev.some((f) => f.id === oldFile.id)
+            if (!exists) return prev
+            return prev.filter((f) => f.id !== oldFile.id)
+          })
         }
       )
       .subscribe()
@@ -252,6 +274,47 @@ export default function Board({ forceNew }: BoardProps = {}) {
     if (!text) return
     handleTextChange('')
     notify.success('Text cleared')
+  }
+  // -----------------------
+
+  // --- Join Class ---
+  const handleJoinClass = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!joinId.trim()) return
+
+    const cleanId = joinId.trim().toLowerCase().replace(/\s+/g, '-')
+    setJoining(true)
+
+    const available = await isSlugAvailable(cleanId)
+    if (available) {
+      notify.error('Class not found', 'Please check the Class ID and try again.')
+      setJoining(false)
+      return
+    }
+
+    navigate(`/b/${cleanId}`)
+    // ✅ Reset joining state after navigation to prevent stuck loading
+    setJoining(false)
+  }
+  // -----------------------
+
+  // --- Leave Class ---
+  const handleLeaveClass = () => {
+    // ✅ Professional Leave Popup
+    notify.custom(
+      <div className="flex items-start gap-3">
+        <div className="size-8 rounded-full bg-red-100 dark:bg-red-900/50 flex items-center justify-center shrink-0">
+          <LogOut className="size-4 text-red-600 dark:text-red-400" />
+        </div>
+        <div>
+          <p className="font-bold text-gray-900 dark:text-white">You left the class</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            You are no longer in class <strong className="text-gray-700 dark:text-gray-300">{board?.slug}</strong>
+          </p>
+        </div>
+      </div>
+    )
+    navigate('/')
   }
   // -----------------------
 
@@ -438,8 +501,24 @@ export default function Board({ forceNew }: BoardProps = {}) {
   if (error && !board) {
     return (
       <div className="container-custom py-16 text-center">
-        <p className="text-red-600 dark:text-red-400 mb-4">{error}</p>
-        <Button onClick={() => navigate('/')}>Go to Public Board</Button>
+        <div className="max-w-md mx-auto">
+          <div className="size-20 rounded-3xl bg-red-50 dark:bg-red-950/40 flex items-center justify-center mx-auto mb-6">
+            <X className="size-10 text-red-500" />
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
+            {error.includes('expired') ? 'Board Expired' : 'Class Not Found'}
+          </h1>
+          <p className="text-gray-500 dark:text-gray-400 mb-8">
+            {error.includes('expired') 
+              ? 'This board has been deleted by the owner.' 
+              : 'We couldn\'t find a class with this ID. Please double-check the ID with your teacher.'}
+          </p>
+          <div className="flex flex-col gap-3">
+             <Button onClick={() => navigate('/')} leftIcon={<ArrowLeft className="size-4" />}>
+              Go Back Home
+            </Button>
+          </div>
+        </div>
       </div>
     )
   }
@@ -457,7 +536,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
   return (
     <>
       <SEO
-        title="Live Board — Share Instantly"
+        title={isClassBoard ? `Class ${board.slug} — CloudForShare` : "Live Board — Share Instantly"}
         description="Paste text, add images and files instantly. Everyone with this link sees the same content in real time."
         url={board.slug === 'public' ? '/' : `/b/${board.slug}`}
         noindex
@@ -487,6 +566,82 @@ export default function Board({ forceNew }: BoardProps = {}) {
 
       <div className="container-custom py-6 md:py-10" ref={boardRef}>
         <div className="max-w-4xl mx-auto space-y-5">
+          
+          {/* ✅ Class Header Badge (Only if inside a specific class) */}
+          {isClassBoard && (
+            <div className="flex items-center justify-between p-3 rounded-xl bg-brand-50 dark:bg-brand-950/40 border border-brand-200 dark:border-brand-900 shadow-sm no-print animate-fade-in">
+              <div className="flex items-center gap-2">
+                <div className="size-8 rounded-lg bg-brand-500 text-white flex items-center justify-center shrink-0">
+                  <GraduationCap className="size-5" />
+                </div>
+                <div>
+                  <p className="text-xs text-brand-600 dark:text-brand-400 font-medium">You are in class</p>
+                  <p className="text-sm font-bold text-gray-900 dark:text-white uppercase">{board.slug}</p>
+                </div>
+              </div>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={handleLeaveClass} 
+                className="bg-white dark:bg-gray-900 text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 dark:border-red-900/50 dark:hover:bg-red-950/30"
+                leftIcon={<X className="size-4" />}
+              >
+                Leave Class
+              </Button>
+            </div>
+          )}
+
+          {/* ✅ Join & Create Class Section (Clean & Simple) */}
+          {!isClassBoard && (
+            <div className="flex flex-col md:flex-row items-center gap-3 p-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm no-print">
+              
+              {/* Join Form */}
+              <div className="flex items-center gap-2 w-full md:w-auto flex-1">
+                <form onSubmit={handleJoinClass} className="flex items-center gap-2 flex-1">
+                  <div className="flex-1 relative">
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 size-7 rounded-md bg-brand-50 dark:bg-brand-950/50 flex items-center justify-center pointer-events-none">
+                      <GraduationCap className="size-4 text-brand-600 dark:text-brand-400" />
+                    </div>
+                    <input
+                      type="text"
+                      value={joinId}
+                      onChange={(e) => setJoinId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                      placeholder="Enter Class ID..."
+                      className="w-full h-11 pl-12 pr-10 text-sm bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all"
+                    />
+                    {joinId && (
+                      <button
+                        type="button"
+                        onClick={() => setJoinId('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 size-6 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                        title="Clear ID"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <Button type="submit" size="md" disabled={!joinId.trim() || joining} loading={joining} className="shrink-0 rounded-xl px-6">
+                    Join
+                  </Button>
+                </form>
+              </div>
+
+              <div className="hidden md:flex items-center text-xs font-bold text-gray-400 px-1 uppercase tracking-wider">OR</div>
+
+              {/* ✅ Link to /new (NewBoard UI) */}
+              <Link to="/new" className="w-full md:w-auto">
+                <Button 
+                  size="md" 
+                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm hover:shadow-md border border-emerald-500 active:scale-95 transition-all duration-200 cursor-pointer" 
+                  leftIcon={<Plus className="size-4" />}
+                >
+                  Create New Class
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          {/* Top bar */}
           <div className="flex flex-wrap items-center gap-3 no-print">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-green-50 dark:bg-green-950/40 border border-green-100 dark:border-green-900 text-xs font-medium text-green-700 dark:text-green-400">
               <span className="size-2 rounded-full bg-green-500 animate-pulse" />
@@ -536,10 +691,6 @@ export default function Board({ forceNew }: BoardProps = {}) {
             <Button size="sm" variant={copied ? 'secondary' : 'primary'} onClick={handleCopy} leftIcon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}>
               {copied ? 'Copied!' : 'Copy link'}
             </Button>
-          </div>
-
-          <div className="no-print">
-            <ShareButtons url={shareUrl} compact />
           </div>
 
           {showQR && (

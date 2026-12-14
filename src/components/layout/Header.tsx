@@ -22,7 +22,7 @@ import { notify } from '@/lib/toast'
 import { ROUTES, COMPANY_EMAIL } from '@/lib/constants'
 
 const navLinks = [
-  { label: 'Board', to: ROUTES.HOME },
+  { label: 'Board', to: ROUTES.HOME }, // 👈 Wapas Board link
   { label: 'Upload', to: ROUTES.UPLOAD },
   { label: 'Dashboard', to: ROUTES.DASHBOARD },
   { label: 'About', to: ROUTES.ABOUT },

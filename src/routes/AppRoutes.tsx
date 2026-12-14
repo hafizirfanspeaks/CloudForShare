@@ -3,6 +3,7 @@ import { Routes, Route } from 'react-router-dom'
 import MainLayout from '@/components/layout/MainLayout'
 import ProtectedRoute from './ProtectedRoute'
 
+const Lobby = lazy(() => import('@/pages/Lobby'))
 const Board = lazy(() => import('@/pages/Board'))
 const NewBoard = lazy(() => import('@/pages/NewBoard'))
 const Upload = lazy(() => import('@/pages/Upload'))
@@ -19,8 +20,9 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route element={<MainLayout />}>
-        {/* Public */}
-        <Route path="/" element={<Board />} />
+        {/* Public Routes */}
+        <Route path="/" element={<Board />} /> {/* 👈 AirForShare Board is back on Home */}
+        <Route path="/lobby" element={<Lobby />} /> {/* 👈 Lobby separated */}
         <Route path="/new" element={<NewBoard />} />
         <Route path="/b/:slug" element={<Board />} />
         <Route path="/upload" element={<Upload />} />
@@ -30,7 +32,7 @@ export default function AppRoutes() {
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />
 
-        {/* Protected */}
+        {/* Protected Routes */}
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/profile" element={<Profile />} />
