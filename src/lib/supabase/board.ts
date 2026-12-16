@@ -238,7 +238,7 @@ export async function isSlugAvailable(slug: string): Promise<boolean> {
 }
 
 // =====================================================
-// Text/File operations
+// Text operations
 // =====================================================
 export async function updateBoardText(
   boardId: string,
@@ -259,6 +259,31 @@ export async function updateBoardText(
   }
 }
 
+// =====================================================
+// ✅ Canvas operations (Excalidraw)
+// =====================================================
+export async function updateBoardCanvas(
+  boardId: string,
+  canvasData: string
+): Promise<{ success: boolean; error: string | null }> {
+  try {
+    const { error } = await supabase
+      .from('boards')
+      .update({ canvas_data: canvasData })
+      .eq('id', boardId)
+    if (error) return { success: false, error: error.message }
+    return { success: true, error: null }
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to save drawing',
+    }
+  }
+}
+
+// =====================================================
+// File operations
+// =====================================================
 export async function uploadBoardFile(
   boardId: string,
   file: File,
@@ -339,6 +364,9 @@ export async function downloadBoardFile(
   }
 }
 
+// =====================================================
+// Delete whole board
+// =====================================================
 export async function deleteBoard(
   boardId: string
 ): Promise<{ success: boolean; error: string | null }> {
