@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, useCallback, useMemo, type FormEvent } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
-  Loader2, Copy, Check, Link as LinkIcon, Users, Zap, QrCode, Settings,
+  Loader2, Copy, Check, Link as LinkIcon, Users, QrCode, Settings,
   Image as ImageIcon, Package, Printer, ImageDown, Trash2,
   Clipboard, GraduationCap, X, ArrowLeft, Plus, LogOut, PenTool, FileText,
-  Maximize2, Minimize2, Sparkles, Hand, MousePointer2
+  Maximize2, Minimize2, Sparkles, Hand, MousePointer2, Download
 } from 'lucide-react'
 import { Excalidraw } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
@@ -58,10 +58,12 @@ export default function Board({ forceNew }: BoardProps = {}) {
   const [saving, setSaving] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showQR, setShowQR] = useState(false)
+  const [showJoinBox, setShowJoinBox] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [unlocked, setUnlocked] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [zipping, setZipping] = useState(false)
+  const [downloadingQR, setDownloadingQR] = useState(false)
 
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<FileFilter>('all')
@@ -71,7 +73,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
   const [joinId, setJoinId] = useState('')
   const [joining, setJoining] = useState(false)
 
-  // Whiteboard scroll & fullscreen controls (Default: Page Scroll ON)
+  // Whiteboard scroll & fullscreen controls
   const [pageScrollMode, setPageScrollMode] = useState(true)
   const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false)
 
@@ -81,6 +83,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
   const dragCounter = useRef(0)
   const boardRef = useRef<HTMLDivElement>(null)
   const canvasContainerRef = useRef<HTMLDivElement>(null)
+  const qrBoxRef = useRef<HTMLDivElement>(null)
 
   textRef.current = text
   useBoardView(board?.id || null)
@@ -90,15 +93,13 @@ export default function Board({ forceNew }: BoardProps = {}) {
   useEffect(() => {
     setJoining(false)
     setJoinId('')
+    setShowJoinBox(false)
   }, [slug])
 
-  // ✅ Fullscreen hone par Escape key se default screen par wapas aayein
   useEffect(() => {
     if (!isCanvasFullscreen) return
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsCanvasFullscreen(false)
-      }
+      if (e.key === 'Escape') setIsCanvasFullscreen(false)
     }
     window.addEventListener('keydown', handleEsc, true)
     return () => window.removeEventListener('keydown', handleEsc, true)
@@ -212,7 +213,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
     return () => { supabase.removeChannel(channel) }
   }, [board, unlocked])
 
-  // ✅ Whiteboard Scroll Fix: Native capture listener + manual page scroll
+  // Whiteboard Page Scroll Fix
   useEffect(() => {
     if (activeTab !== 'draw' || !pageScrollMode || isCanvasFullscreen) return
     const el = canvasContainerRef.current
@@ -220,22 +221,14 @@ export default function Board({ forceNew }: BoardProps = {}) {
 
     const handleWheelCapture = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) return
-
       e.preventDefault()
       e.stopPropagation()
       e.stopImmediatePropagation()
-
-      window.scrollBy({
-        top: e.deltaY,
-        left: 0,
-        behavior: 'auto',
-      })
+      window.scrollBy({ top: e.deltaY, left: 0, behavior: 'auto' })
     }
 
     el.addEventListener('wheel', handleWheelCapture, { capture: true, passive: false })
-    return () => {
-      el.removeEventListener('wheel', handleWheelCapture, { capture: true })
-    }
+    return () => el.removeEventListener('wheel', handleWheelCapture, { capture: true })
   }, [activeTab, pageScrollMode, isCanvasFullscreen])
 
   const handleTextChange = useCallback((value: string) => {
@@ -305,6 +298,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
     }
     navigate(`/b/${cleanId}`)
     setJoining(false)
+    setShowJoinBox(false)
   }
 
   const handleLeaveClass = () => {
@@ -439,12 +433,31 @@ export default function Board({ forceNew }: BoardProps = {}) {
     else notify.error('Failed to generate image', error || undefined)
   }, [board])
 
+  // Download QR Code as PNG image
+  const handleDownloadQR = useCallback(async () => {
+    if (!qrBoxRef.current || !board || downloadingQR) return
+    setDownloadingQR(true)
+    const toastId = notify.loading('Downloading QR code...')
+    const { success, error } = await downloadElementAsImage(
+      qrBoxRef.current,
+      `class-qr-${board.slug}.png`,
+      { backgroundColor: '#ffffff' }
+    )
+    notify.dismiss(toastId)
+    setDownloadingQR(false)
+    if (success) {
+      notify.success('QR Code downloaded!', 'Students can scan or print this image')
+    } else {
+      notify.error('Failed to download QR', error || undefined)
+    }
+  }, [board, downloadingQR])
+
   useKeyboardShortcuts([
     { key: 'k', ctrl: true, handler: () => { const s = document.querySelector<HTMLInputElement>('input[placeholder*="Search files"]'); s?.focus(); s?.select(); } },
     { key: 'q', ctrl: true, handler: () => setShowQR((v) => !v) },
     { key: 'e', ctrl: true, shift: true, handler: () => setShowSettings(true) },
     { key: 'd', ctrl: true, shift: true, handler: () => handleDownloadZip() },
-    { key: 'Escape', handler: () => { setShowQR(false); setShowSettings(false); setIsCanvasFullscreen(false); } },
+    { key: 'Escape', handler: () => { setShowQR(false); setShowJoinBox(false); setShowSettings(false); setIsCanvasFullscreen(false); } },
   ])
 
   if (loading) return <><SEO title="Loading..." noindex /><SkeletonBoardPage /></>
@@ -473,7 +486,6 @@ export default function Board({ forceNew }: BoardProps = {}) {
     ? `${window.location.origin}/`
     : `${window.location.origin}/b/${board.slug}`
 
-  // Parse Canvas Data safely
   let parsedCanvasData = null
   try {
     if (canvasData) {
@@ -509,344 +521,389 @@ export default function Board({ forceNew }: BoardProps = {}) {
         />
       )}
 
-      {/* ✅ Page Wrapper: horizontal overflow fix + smooth scroll */}
-      <div className="w-full overflow-x-hidden scroll-smooth">
-        <div className="container-custom py-5 md:py-8" ref={boardRef}>
-          <div className="max-w-5xl mx-auto space-y-4">
+      {/* Click-away overlay for popovers */}
+      {(showJoinBox || showQR) && (
+        <div
+          className="fixed inset-0 z-30"
+          onClick={() => {
+            setShowJoinBox(false)
+            setShowQR(false)
+          }}
+        />
+      )}
 
-            {/* ✅ PROFESSIONAL TOP HEADING + Utility Buttons (Compact) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200 dark:border-gray-800">
-              <div className="flex items-center gap-3.5">
-                <div className="size-11 rounded-2xl bg-linear-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md shrink-0">
-                  {isClassBoard ? <GraduationCap className="size-5" /> : <Sparkles className="size-5" />}
+      {/* ✅ Clean, Handcrafted Professional Workspace Layout */}
+      <div className="w-full overflow-x-hidden scroll-smooth bg-slate-50/70 dark:bg-slate-950 min-h-[calc(100vh-64px)]">
+        <div className="container-custom px-3 sm:px-4 md:px-6 py-3 md:py-6" ref={boardRef}>
+          <div className="max-w-5xl mx-auto space-y-3">
+
+            {/* ✅ 1. COMPACT PROFESSIONAL WORKSPACE HEADER */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="size-9 sm:size-10 rounded-xl bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                  {isClassBoard ? <GraduationCap className="size-4.5 sm:size-5" /> : <Sparkles className="size-4.5 sm:size-5" />}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 dark:text-white">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h1 className="text-lg sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
                       {isClassBoard ? 'Class Workspace' : 'CloudForShare Board'}
                     </h1>
                     {isClassBoard && (
-                      <span className="px-3 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
                         {board.slug}
                       </span>
                     )}
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900 text-[10px] sm:text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="size-1.5 rounded-full bg-emerald-500" />
+                      Live
+                    </div>
                   </div>
-                  <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                    Live collaborative text board, whiteboard & file sharing workspace
+                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {saving ? 'Saving changes...' : lastSaved ? 'All changes saved automatically' : 'Real-time collaborative workspace'}
                   </p>
                 </div>
               </div>
 
-              {/* Status Pills + Utility */}
-              <div className="flex flex-wrap items-center gap-1.5 no-print">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Live Sync
-                </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-xs font-medium text-gray-700 dark:text-gray-300">
-                  <Users className="size-3.5" />
-                  {files.length} files
-                </div>
-                {saving ? (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/30 text-xs font-medium text-amber-700 dark:text-amber-400">
-                    <Loader2 className="size-3 animate-spin" /> Saving...
-                  </div>
-                ) : lastSaved ? (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-50 dark:bg-green-950/30 text-xs font-medium text-green-700 dark:text-green-400">
-                    <Check className="size-3" /> Saved
-                  </div>
-                ) : null}
+              {/* Right Compact Actions */}
+              <div className="flex items-center gap-1.5 sm:gap-2 no-print relative w-full sm:w-auto">
 
-                <button
-                  type="button"
-                  onClick={handleCopyAsImage}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-                  title="Save image"
-                >
-                  <ImageDown className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-                  title="Print"
-                >
-                  <Printer className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSettings(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-                  title="Settings"
-                >
-                  <Settings className="size-3.5" />
-                </button>
-              </div>
-            </div>
+                {/* Clean Professional Join Class Button */}
+                {!isClassBoard && (
+                  <button
+                    type="button"
+                    onClick={() => setShowJoinBox((v) => !v)}
+                    className={cn(
+                      'relative z-40 flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer border shadow-xs whitespace-nowrap',
+                      showJoinBox
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                    )}
+                  >
+                    <GraduationCap className="size-3.5 sm:size-4" />
+                    <span>Join Class</span>
+                  </button>
+                )}
 
-            {/* Class Banner OR Join Class Bar */}
-            {isClassBoard ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-linear-to-r from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-900 shadow-sm no-print">
-                <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                    <GraduationCap className="size-4" />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold uppercase">Active Class:</p>
-                    <p className="text-sm font-bold text-gray-900 dark:text-white uppercase">{board.slug}</p>
-                  </div>
+                {isClassBoard && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleLeaveClass}
+                    className="flex-1 sm:flex-initial bg-white dark:bg-slate-900 text-red-600 border-red-200 hover:bg-red-50 dark:border-red-900/50 dark:hover:bg-red-950/30 h-9 text-xs font-semibold"
+                    leftIcon={<LogOut className="size-3.5" />}
+                  >
+                    Leave Class
+                  </Button>
+                )}
+
+                <div className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 h-9 shrink-0">
+                  <Users className="size-3.5 text-slate-400" />
+                  <span>{files.length}</span>
+                  <span className="hidden xs:inline sm:inline">files</span>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleLeaveClass}
-                  className="bg-white dark:bg-gray-900 text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 dark:border-red-900/50 dark:hover:bg-red-950/30"
-                  leftIcon={<X className="size-4" />}
-                >
-                  Leave Class
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-col md:flex-row items-center gap-2.5 p-2.5 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-sm no-print">
-                <form onSubmit={handleJoinClass} className="flex items-center gap-2 flex-1 w-full">
-                  <div className="flex-1 relative">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 size-7 rounded-md bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center pointer-events-none">
-                      <GraduationCap className="size-4 text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <input
-                      type="text"
-                      value={joinId}
-                      onChange={(e) => setJoinId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                      placeholder="Enter Class ID..."
-                      className="w-full h-10 pl-12 pr-10 text-sm bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                    />
-                    {joinId && (
+
+                {/* Grouped Utility Icons: Save PNG, Print, Settings */}
+                <div className="inline-flex items-center rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-0.5 h-9 shadow-xs shrink-0 ml-auto sm:ml-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyAsImage}
+                    className="size-8 rounded-md inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    title="Download board as PNG"
+                  >
+                    <ImageDown className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    className="size-8 rounded-md inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    title="Print board"
+                  >
+                    <Printer className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings(true)}
+                    className="size-8 rounded-md inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                    title="Board Settings"
+                  >
+                    <Settings className="size-4" />
+                  </button>
+                </div>
+
+                {/* Professional Join Class Popover Card (Mobile-safe) */}
+                {showJoinBox && !isClassBoard && (
+                  <div className="fixed inset-x-3 top-24 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-80 p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl animate-fade-in space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="size-9 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-900">
+                          <GraduationCap className="size-5" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Join a Live Class</h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">Enter Class ID to join session</p>
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setJoinId('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 size-6 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                        onClick={() => setShowJoinBox(false)}
+                        className="size-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        <X className="size-3.5" />
+                        <X className="size-4" />
                       </button>
-                    )}
-                  </div>
-                  <Button type="submit" size="sm" disabled={!joinId.trim() || joining} loading={joining} className="shrink-0 rounded-xl px-5 h-10">
-                    Join
-                  </Button>
-                </form>
-                <div className="hidden md:flex items-center text-xs font-bold text-gray-400 px-1 uppercase tracking-wider">OR</div>
-                <Link to="/new" className="w-full md:w-auto shrink-0">
-                  <Button
-                    size="sm"
-                    className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm hover:shadow-md border border-emerald-500 active:scale-95 transition-all duration-200 cursor-pointer h-10 px-5"
-                    leftIcon={<Plus className="size-4" />}
-                  >
-                    Create New Class
-                  </Button>
-                </Link>
-              </div>
-            )}
+                    </div>
 
-            {/* ✅ SINGLE HORIZONTAL BAR: Tabs Left + QR & Copy Link Right (Opar jagah khali) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-800 pb-3 no-print">
-              {/* Left: Tabs */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setActiveTab('text')}
-                  className={cn(
-                    'flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl transition-all cursor-pointer',
-                    activeTab === 'text'
-                      ? 'bg-brand-50 text-brand-600 dark:bg-brand-900/30 dark:text-brand-400 shadow-xs'
-                      : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'
-                  )}
-                >
-                  <FileText className="size-4" /> Text Board
-                </button>
-                <button
-                  onClick={() => setActiveTab('draw')}
-                  className={cn(
-                    'flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl transition-all cursor-pointer',
-                    activeTab === 'draw'
-                      ? 'bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400 shadow-xs'
-                      : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'
-                  )}
-                >
-                  <PenTool className="size-4" /> Whiteboard
-                </button>
+                    <form onSubmit={handleJoinClass} className="space-y-2.5">
+                      <div className="relative">
+                        <GraduationCap className="size-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={joinId}
+                          onChange={(e) => setJoinId(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                          placeholder="Enter Class ID (e.g. math-101)"
+                          className="w-full h-10 pl-9 pr-8 text-sm bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                          autoFocus
+                        />
+                        {joinId && (
+                          <button
+                            type="button"
+                            onClick={() => setJoinId('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 size-5 rounded flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
 
-                {/* Whiteboard Scroll/Fullscreen Controls inline after tabs if draw active */}
-                {activeTab === 'draw' && (
-                  <div className="hidden lg:flex items-center gap-1.5 ml-2 pl-2 border-l border-gray-200 dark:border-gray-800">
-                    <button
-                      type="button"
-                      onClick={() => setPageScrollMode((v) => !v)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer',
-                        pageScrollMode
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'
-                          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900'
-                      )}
-                      title="ON: Mouse wheel scrolls page. OFF: Canvas zoom/pan."
+                      <Button
+                        type="submit"
+                        size="md"
+                        disabled={!joinId.trim() || joining}
+                        loading={joining}
+                        className="w-full h-10 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-xs"
+                      >
+                        Join Class
+                      </Button>
+                    </form>
+
+                    <div className="relative flex items-center justify-center">
+                      <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                      <span className="absolute px-2 bg-white dark:bg-slate-900 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        OR
+                      </span>
+                    </div>
+
+                    <Link
+                      to="/new"
+                      onClick={() => setShowJoinBox(false)}
+                      className="flex items-center justify-center gap-1.5 w-full h-9 rounded-lg text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 transition-colors"
                     >
-                      {pageScrollMode ? <Hand className="size-3.5" /> : <MousePointer2 className="size-3.5" />}
-                      {pageScrollMode ? 'Page Scroll: ON' : 'Canvas Zoom/Pan'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsCanvasFullscreen((v) => !v)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
-                    >
-                      {isCanvasFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-                      {isCanvasFullscreen ? 'Exit' : 'Fullscreen'}
-                    </button>
+                      <Plus className="size-4" />
+                      <span>Create New Class</span>
+                    </Link>
                   </div>
                 )}
               </div>
+            </div>
 
-              {/* Right Side: Compact URL + Horizontal QR & Copy Link Buttons + Floating QR Popover */}
-              <div className="relative flex items-center gap-2 ml-auto">
-                {/* Compact URL Pill */}
-                <div className="hidden md:flex items-center gap-1.5 h-10 px-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 max-w-[240px] lg:max-w-[280px]">
-                  <LinkIcon className="size-3.5 text-gray-400 shrink-0" />
+            {/* ✅ 2. HERO WORKSPACE DOCK (Mobile-first: Full-width 50/50 Tabs + Clean Share Row) */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2 shadow-xs no-print">
+
+              {/* Mobile: grid-cols-2 | Desktop: inline-flex segmented */}
+              <div className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 gap-1 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('text')}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-1.5 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap',
+                    activeTab === 'text'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                  )}
+                >
+                  <FileText className="size-3.5 sm:size-4" />
+                  <span>Text Board</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('draw')}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-1.5 text-xs sm:text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap',
+                    activeTab === 'draw'
+                      ? 'bg-slate-900 dark:bg-violet-700 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                  )}
+                >
+                  <PenTool className="size-3.5 sm:size-4" />
+                  <span>Whiteboard</span>
+                </button>
+              </div>
+
+              {/* Right: Share Controls (Mobile: 50/50 full-width row) */}
+              <div className="relative flex items-center gap-2 w-full sm:w-auto">
+                <div className="hidden lg:flex items-center gap-1.5 h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 max-w-55">
+                  <LinkIcon className="size-3.5 text-slate-400 shrink-0" />
                   <input
                     type="text"
                     readOnly
                     value={shareUrl}
                     onClick={(e) => (e.target as HTMLInputElement).select()}
-                    className="bg-transparent text-xs text-gray-600 dark:text-gray-300 font-mono focus:outline-none min-w-0 cursor-pointer truncate"
+                    className="bg-transparent text-xs text-slate-600 dark:text-slate-300 font-mono focus:outline-none min-w-0 cursor-pointer truncate"
                   />
                 </div>
 
-                {/* Horizontal QR Button */}
+                {/* QR Button */}
                 <button
                   type="button"
                   onClick={() => setShowQR((v) => !v)}
                   className={cn(
-                    'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-150 shrink-0 cursor-pointer active:scale-95 shadow-sm',
+                    'flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors shrink-0 cursor-pointer border shadow-xs',
                     showQR
-                      ? 'bg-purple-700 text-white shadow-md'
-                      : 'bg-linear-to-r from-purple-500 to-pink-500 hover:brightness-105 text-white'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                   )}
-                  title="Show QR code"
+                  title="Show / Download QR code"
                 >
-                  <QrCode className="size-4 shrink-0" strokeWidth={2.5} />
+                  <QrCode className="size-4" />
                   <span>QR</span>
                 </button>
 
-                {/* Horizontal Copy Link Button */}
+                {/* Copy Link Button */}
                 <button
                   type="button"
                   onClick={handleCopy}
                   className={cn(
-                    'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-150 shrink-0 cursor-pointer active:scale-95 shadow-sm',
+                    'flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 h-9 px-3 sm:px-3.5 rounded-lg font-semibold text-xs sm:text-sm transition-colors shrink-0 cursor-pointer border shadow-xs whitespace-nowrap',
                     copied
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-blue-600 hover:bg-blue-700 text-white'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
                   )}
-                  title="Copy share link"
                 >
-                  {copied ? <Check className="size-4" strokeWidth={2.5} /> : <Copy className="size-4" strokeWidth={2.5} />}
+                  {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                   <span>{copied ? 'Copied!' : 'Copy link'}</span>
                 </button>
 
-                {/* ✅ FLOATING QR POPOVER ON RIGHT SIDE (Content ko neeche nahi dhakelta) */}
+                {/* ✅ Professional QR Popover with DOWNLOAD QR PIC Option (Mobile-safe) */}
                 {showQR && (
-                  <div className="absolute right-0 top-12 z-50 p-4 rounded-2xl bg-white dark:bg-gray-900 border-2 border-purple-200 dark:border-purple-800 shadow-2xl flex flex-col items-center animate-fade-in w-[280px]">
+                  <div className="fixed inset-x-3 top-24 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col items-center animate-fade-in w-auto sm:w-72">
+                    <div className="w-full flex items-center justify-between mb-2.5">
+                      <div className="flex items-center gap-2">
+                        <QrCode className="size-4 text-slate-800 dark:text-slate-200" />
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">Class QR Code</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowQR(false)}
+                        className="size-7 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-500 dark:text-slate-400 text-center mb-3">
+                      Students scan this QR in class to join the live board
+                    </p>
+
+                    {/* Ref Box for downloading QR image cleanly */}
+                    <div
+                      ref={qrBoxRef}
+                      className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col items-center w-full max-w-60"
+                    >
+                      <QRCodeDisplay value={shareUrl} size={200} />
+                      <span className="mt-2 text-[11px] font-mono text-slate-500 truncate max-w-full">
+                        {board.slug}
+                      </span>
+                    </div>
+
+                    {/* ✅ Download QR Pic Button */}
                     <button
                       type="button"
-                      onClick={() => setShowQR(false)}
-                      className="absolute top-2.5 right-2.5 size-7 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-500 hover:text-gray-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                      onClick={handleDownloadQR}
+                      disabled={downloadingQR}
+                      className="mt-3 w-full max-w-60 h-9 inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
                     >
-                      <X className="size-4" />
+                      {downloadingQR ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Download className="size-4" />
+                      )}
+                      <span>{downloadingQR ? 'Downloading...' : 'Download QR Pic'}</span>
                     </button>
-                    <div className="mb-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 dark:bg-purple-900/50 text-xs font-bold text-purple-700 dark:text-purple-300">
-                      <QrCode className="size-3.5" /> Scan QR Code
-                    </div>
-                    <div className="p-3 bg-white rounded-xl shadow-inner border border-gray-100">
-                      <QRCodeDisplay value={shareUrl} size={210} />
-                    </div>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Mobile/LG Whiteboard Controls Row (only if draw active on smaller screens) */}
+            {/* Whiteboard Secondary Controls Bar */}
             {activeTab === 'draw' && (
-              <div className="flex lg:hidden items-center justify-end gap-2 no-print">
-                <button
-                  type="button"
-                  onClick={() => setPageScrollMode((v) => !v)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer',
-                    pageScrollMode
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'
-                      : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900'
-                  )}
-                >
-                  {pageScrollMode ? <Hand className="size-3.5" /> : <MousePointer2 className="size-3.5" />}
-                  {pageScrollMode ? 'Page Scroll: ON' : 'Canvas Zoom/Pan'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 no-print">
+                <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+                  Wheel scrolls page • Ctrl + Wheel zooms canvas
+                </span>
+                <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setPageScrollMode((v) => !v)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer',
+                      pageScrollMode
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                    )}
+                  >
+                    {pageScrollMode ? <Hand className="size-3.5" /> : <MousePointer2 className="size-3.5" />}
+                    {pageScrollMode ? 'Page Scroll: ON' : 'Zoom/Pan Mode'}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setIsCanvasFullscreen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
-                >
-                  {isCanvasFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-                  {isCanvasFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCanvasFullscreen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer border border-slate-200 dark:border-slate-700"
+                  >
+                    {isCanvasFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                    {isCanvasFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  </button>
+                </div>
               </div>
             )}
 
-            {/* ✅ CONDITIONAL RENDERING: Excalidraw VS Text Area */}
+            {/* ✅ 3. MAIN WORKSPACE */}
             {activeTab === 'text' ? (
-              <div className="space-y-4 animate-fade-in">
-                <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 no-print">
-                  <Zap className="size-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                  <div className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
-                    <strong>Live board.</strong> Type below, drag & drop files anywhere, or{' '}
-                    <kbd className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 font-mono text-[10px]">Ctrl+V</kbd>{' '}
-                    to paste images.
-                  </div>
-                </div>
-
-                {/* ✅ PROFESSIONAL TEXT EDITOR CARD (Toolbar alag row mein, text kabhi chhupega nahi) */}
-                <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xs overflow-hidden focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 dark:focus-within:ring-brand-900/30 transition-all">
-                  {/* Dedicated Top Toolbar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-gray-50/90 dark:bg-gray-800/60 border-b border-gray-200 dark:border-gray-800">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
-                      <FileText className="size-4 text-brand-600 dark:text-brand-400" />
-                      <span>Live Text Editor</span>
-                      <span className="text-gray-400 dark:text-gray-500 font-normal hidden sm:inline">
-                        • {text.length} characters
+              <div className="space-y-3.5 animate-fade-in">
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/15 transition-all">
+                  {/* Compact Single-Row Mobile Toolbar */}
+                  <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-300 min-w-0">
+                      <FileText className="size-3.5 sm:size-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="truncate">Editor</span>
+                      <span className="text-slate-400 font-normal shrink-0">• {text.length}</span>
+                      <span className="hidden lg:inline text-slate-400 font-normal">
+                        • Drag & drop or Ctrl+V images
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={handleCopyText}
                         disabled={!text}
                         className={cn(
-                          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border',
+                          'inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer border',
                           textCopied
-                            ? 'bg-green-100 text-green-700 border-green-200 dark:bg-green-950/50 dark:text-green-300 dark:border-green-900'
-                            : 'bg-white text-brand-600 border-gray-200 hover:bg-brand-50 dark:bg-gray-900 dark:text-brand-400 dark:border-gray-700 dark:hover:bg-gray-800 disabled:opacity-50'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-white text-slate-700 dark:bg-slate-900 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50'
                         )}
-                        title="Copy text"
                       >
-                        {textCopied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                        <span>{textCopied ? 'Copied!' : 'Copy'}</span>
+                        {textCopied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                        <span>{textCopied ? 'Copied' : 'Copy'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handlePasteText}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-gray-700 border border-gray-200 hover:bg-gray-100 dark:bg-gray-900 dark:text-gray-200 dark:border-gray-700 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-                        title="Paste from clipboard"
+                        className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        <Clipboard className="size-3.5" />
+                        <Clipboard className="size-3" />
                         <span>Paste</span>
                       </button>
 
@@ -854,21 +911,19 @@ export default function Board({ forceNew }: BoardProps = {}) {
                         type="button"
                         onClick={handleClearText}
                         disabled={!text}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 disabled:opacity-50 transition-colors cursor-pointer"
-                        title="Clear all text"
+                        className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-400 dark:border-red-900 disabled:opacity-50 cursor-pointer"
                       >
-                        <Trash2 className="size-3.5" />
+                        <Trash2 className="size-3" />
                         <span>Clear</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Clean Textarea Below Toolbar */}
                   <textarea
                     value={text}
                     onChange={(e) => handleTextChange(e.target.value)}
-                    placeholder="Type or paste anything here... it saves automatically."
-                    className="w-full min-h-[320px] max-h-[65vh] overflow-y-auto p-4 md:p-6 text-base text-gray-900 dark:text-white bg-transparent resize-y focus:outline-none font-mono leading-relaxed break-words whitespace-pre-wrap placeholder:text-gray-400 dark:placeholder:text-gray-500"
+                    placeholder="Start typing or paste anything here... it saves automatically."
+                    className="w-full min-h-90 sm:min-h-105 max-h-[68vh] overflow-y-auto p-3.5 sm:p-5 md:p-6 text-sm sm:text-base text-slate-900 dark:text-white bg-transparent resize-y focus:outline-none font-mono leading-relaxed wrap-break-word whitespace-pre-wrap placeholder:text-slate-400"
                     spellCheck={false}
                   />
                 </div>
@@ -878,34 +933,30 @@ export default function Board({ forceNew }: BoardProps = {}) {
                 </div>
 
                 {files.length > 0 && (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  <div className="space-y-3 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
                         Shared files ({files.length})
                       </h3>
-                      <div className="no-print">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={handleDownloadZip}
-                          loading={zipping}
-                          disabled={zipping || files.length === 0}
-                          leftIcon={!zipping ? <Package className="size-3.5" /> : undefined}
-                        >
-                          {zipping ? 'Packing...' : 'Download all ZIP'}
-                        </Button>
-                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleDownloadZip}
+                        loading={zipping}
+                        disabled={zipping || files.length === 0}
+                        leftIcon={!zipping ? <Package className="size-3.5" /> : undefined}
+                      >
+                        {zipping ? 'Packing...' : 'Download all ZIP'}
+                      </Button>
                     </div>
-                    <div className="no-print">
-                      <FileSearchBar
-                        search={search}
-                        onSearchChange={setSearch}
-                        filter={filter}
-                        onFilterChange={setFilter}
-                        totalCount={files.length}
-                        filteredCount={filteredFiles.length}
-                      />
-                    </div>
+                    <FileSearchBar
+                      search={search}
+                      onSearchChange={setSearch}
+                      filter={filter}
+                      onFilterChange={setFilter}
+                      totalCount={files.length}
+                      filteredCount={filteredFiles.length}
+                    />
                     {filteredFiles.length > 0 ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                         {filteredFiles.map((file) => (
@@ -920,7 +971,7 @@ export default function Board({ forceNew }: BoardProps = {}) {
                         ))}
                       </div>
                     ) : (
-                      <div className="text-center py-12 text-gray-400 border-2 border-dashed border-gray-200 dark:border-gray-800 rounded-xl">
+                      <div className="text-center py-10 text-slate-400 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
                         <p className="text-sm">No files match your search.</p>
                       </div>
                     )}
@@ -928,26 +979,24 @@ export default function Board({ forceNew }: BoardProps = {}) {
                 )}
               </div>
             ) : (
-              /* ✅ Whiteboard Container: Bulletproof Page Scroll + Floating Exit Button */
               <div
                 ref={canvasContainerRef}
                 className={cn(
-                  'rounded-xl overflow-hidden border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 animate-fade-in relative z-0',
+                  'rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-fade-in relative z-0 shadow-xs',
                   isCanvasFullscreen
                     ? 'fixed inset-0 z-50 h-screen w-screen rounded-none border-0'
-                    : 'h-150 md:h-175'
+                    : 'h-[62vh] min-h-105 sm:h-[65vh] sm:min-h-120'
                 )}
               >
-                {/* ✅ Floating Exit Button */}
                 {isCanvasFullscreen && (
-                  <div className="absolute top-4 right-4 z-50 flex items-center gap-2">
+                  <div className="absolute top-3 right-3 z-50">
                     <button
                       type="button"
                       onClick={() => setIsCanvasFullscreen(false)}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gray-900/95 hover:bg-gray-900 text-white text-xs sm:text-sm font-bold shadow-2xl border border-white/20 backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                      className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold shadow-lg border border-white/10 cursor-pointer"
                     >
                       <Minimize2 className="size-4 text-emerald-400" />
-                      <span>Exit Fullscreen / Default View</span>
+                      <span>Exit Fullscreen</span>
                     </button>
                   </div>
                 )}
@@ -960,8 +1009,8 @@ export default function Board({ forceNew }: BoardProps = {}) {
               </div>
             )}
 
-            {/* Footer info */}
-            <div className="pt-4 border-t border-gray-100 dark:border-gray-800 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400 dark:text-gray-500 no-print">
+            {/* Footer */}
+            <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400 dark:text-slate-500 no-print">
               <span>Board ID: {board.slug}</span>
               <span>Created {formatDateTime(board.created_at)}</span>
             </div>
